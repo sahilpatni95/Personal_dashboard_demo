@@ -1,10 +1,11 @@
-from beanie import Document
+from beanie import Document, Indexed
 from pydantic import Field
 from datetime import datetime
 from typing import Optional
 
 
 class SalaryRecord(Document):
+    user_id: Indexed(str)
     month: int = Field(ge=1, le=12)
     year: int = Field(ge=2020)
     gross_amount: float = Field(gt=0)

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Plus, Trash2, Pencil } from 'lucide-react'
+import { Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -18,7 +18,7 @@ import { useBudgetStatus, useCreateBudget } from '@/hooks/useBudgets'
 import { formatCurrency, formatDate, cn } from '@/lib/utils'
 import { EXPENSE_CATEGORIES, INCOME_CATEGORIES, CATEGORY_LABELS, CHART_COLORS } from '@/lib/constants'
 import type { TransactionCreate, BudgetCreate } from '@/types'
-import { Bar, BarChart, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend } from 'recharts'
+import { Bar, BarChart, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts'
 
 const now = new Date()
 

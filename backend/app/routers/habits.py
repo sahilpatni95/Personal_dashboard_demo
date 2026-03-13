@@ -1,8 +1,10 @@
-from fastapi import APIRouter, Query, HTTPException
+from fastapi import APIRouter, Query, HTTPException, Depends
 from typing import Optional
 from datetime import date, datetime, timedelta
 from beanie import PydanticObjectId
 
+from app.auth import get_current_user
+from app.models.user import User
 from app.models.habit import Habit, HabitLog
 from app.schemas.habit import (
     HabitCreate,
@@ -58,8 +60,13 @@ async def calc_streak(habit_id: str) -> int:
 
 
 @router.get("/", response_model=list[HabitResponse])
-async def list_habits(is_active: Optional[bool] = None, category: Optional[str] = None):
-    query = {}
+async def list_habits(
+    is_active: Optional[bool] = None,
+    category: Optional[str] = None,
+    current_user: User = Depends(get_current_user),
+):
+    uid = str(current_user.id)
+    query = {"user_id": uid}
     if is_active is not None:
         query["is_active"] = is_active
     if category:
@@ -69,8 +76,9 @@ async def list_habits(is_active: Optional[bool] = None, category: Optional[str] 
 
 
 @router.get("/today", response_model=list[HabitWithStatus])
-async def today_habits():
-    habits = await Habit.find(Habit.is_active == True).to_list()
+async def today_habits(current_user: User = Depends(get_current_user)):
+    uid = str(current_user.id)
+    habits = await Habit.find(Habit.user_id == uid, Habit.is_active == True).to_list()
     today = date.today()
     result = []
     for h in habits:
@@ -95,24 +103,24 @@ async def today_habits():
 
 
 @router.get("/{id}", response_model=HabitResponse)
-async def get_habit(id: str):
+async def get_habit(id: str, current_user: User = Depends(get_current_user)):
     h = await Habit.get(PydanticObjectId(id))
-    if not h:
+    if not h or h.user_id != str(current_user.id):
         raise HTTPException(status_code=404, detail="Habit not found")
     return to_response(h)
 
 
 @router.post("/", response_model=HabitResponse, status_code=201)
-async def create_habit(data: HabitCreate):
-    h = Habit(**data.model_dump())
+async def create_habit(data: HabitCreate, current_user: User = Depends(get_current_user)):
+    h = Habit(user_id=str(current_user.id), **data.model_dump())
     await h.insert()
     return to_response(h)
 
 
 @router.put("/{id}", response_model=HabitResponse)
-async def update_habit(id: str, data: HabitUpdate):
+async def update_habit(id: str, data: HabitUpdate, current_user: User = Depends(get_current_user)):
     h = await Habit.get(PydanticObjectId(id))
-    if not h:
+    if not h or h.user_id != str(current_user.id):
         raise HTTPException(status_code=404, detail="Habit not found")
     update_data = data.model_dump(exclude_unset=True)
     if update_data:
@@ -122,9 +130,9 @@ async def update_habit(id: str, data: HabitUpdate):
 
 
 @router.delete("/{id}", status_code=204)
-async def delete_habit(id: str):
+async def delete_habit(id: str, current_user: User = Depends(get_current_user)):
     h = await Habit.get(PydanticObjectId(id))
-    if not h:
+    if not h or h.user_id != str(current_user.id):
         raise HTTPException(status_code=404, detail="Habit not found")
     await h.delete()
     await HabitLog.find(HabitLog.habit_id == id).delete()
@@ -135,7 +143,12 @@ async def get_logs(
     id: str,
     start_date: Optional[date] = None,
     end_date: Optional[date] = None,
+    current_user: User = Depends(get_current_user),
 ):
+    h = await Habit.get(PydanticObjectId(id))
+    if not h or h.user_id != str(current_user.id):
+        raise HTTPException(status_code=404, detail="Habit not found")
+
     query = {"habit_id": id}
     if start_date or end_date:
         date_filter = {}
@@ -159,9 +172,9 @@ async def get_logs(
 
 
 @router.post("/{id}/log", response_model=HabitLogResponse, status_code=201)
-async def toggle_log(id: str, data: HabitLogCreate = HabitLogCreate()):
+async def toggle_log(id: str, data: HabitLogCreate = HabitLogCreate(), current_user: User = Depends(get_current_user)):
     h = await Habit.get(PydanticObjectId(id))
-    if not h:
+    if not h or h.user_id != str(current_user.id):
         raise HTTPException(status_code=404, detail="Habit not found")
 
     log_date = data.date or date.today()
@@ -181,7 +194,7 @@ async def toggle_log(id: str, data: HabitLogCreate = HabitLogCreate()):
             created_at=existing.created_at,
         )
 
-    log = HabitLog(habit_id=id, date=log_date, completed=True)
+    log = HabitLog(user_id=str(current_user.id), habit_id=id, date=log_date, completed=True)
     await log.insert()
     return HabitLogResponse(
         id=str(log.id),
@@ -193,6 +206,9 @@ async def toggle_log(id: str, data: HabitLogCreate = HabitLogCreate()):
 
 
 @router.get("/{id}/streak", response_model=dict)
-async def get_habit_streak(id: str):
+async def get_habit_streak(id: str, current_user: User = Depends(get_current_user)):
+    h = await Habit.get(PydanticObjectId(id))
+    if not h or h.user_id != str(current_user.id):
+        raise HTTPException(status_code=404, detail="Habit not found")
     streak = await calc_streak(id)
     return {"habit_id": id, "current_streak": streak}

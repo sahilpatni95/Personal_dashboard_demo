@@ -1,4 +1,4 @@
-from beanie import Document
+from beanie import Document, Indexed
 from pydantic import Field
 from datetime import datetime, date
 from typing import Optional
@@ -20,6 +20,7 @@ class GoalStatus(str, Enum):
 
 
 class Goal(Document):
+    user_id: Indexed(str)
     title: str = Field(max_length=200)
     description: Optional[str] = None
     category: GoalCategory

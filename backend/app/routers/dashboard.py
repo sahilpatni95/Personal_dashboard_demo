@@ -1,6 +1,8 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from datetime import date, datetime, timedelta
 
+from app.auth import get_current_user
+from app.models.user import User
 from app.models.transaction import Transaction
 from app.models.debt import DebtAccount
 from app.models.budget import Budget
@@ -24,13 +26,15 @@ def to_dt(d: date) -> datetime:
 
 
 @router.get("/summary", response_model=DashboardSummary)
-async def dashboard_summary():
+async def dashboard_summary(current_user: User = Depends(get_current_user)):
+    uid = str(current_user.id)
+
     # Investment total
-    holdings = await Holding.find_all().to_list()
+    holdings = await Holding.find(Holding.user_id == uid).to_list()
     total_investments = sum(h.quantity * h.current_price for h in holdings)
 
     # Total debt
-    debts = await DebtAccount.find(DebtAccount.is_active == True).to_list()
+    debts = await DebtAccount.find(DebtAccount.user_id == uid, DebtAccount.is_active == True).to_list()
     total_debt = sum(d.current_balance for d in debts)
 
     # Net worth
@@ -38,7 +42,9 @@ async def dashboard_summary():
 
     # Monthly budget
     today = date.today()
-    budgets = await Budget.find(Budget.month == today.month, Budget.year == today.year).to_list()
+    budgets = await Budget.find(
+        Budget.user_id == uid, Budget.month == today.month, Budget.year == today.year
+    ).to_list()
     total_budget = sum(b.limit_amount for b in budgets)
 
     start_of_month = date(today.year, today.month, 1)
@@ -48,21 +54,21 @@ async def dashboard_summary():
         end_of_month = date(today.year, today.month + 1, 1)
 
     expense_pipeline = [
-        {"$match": {"type": "expense", "date": {"$gte": to_dt(start_of_month), "$lt": to_dt(end_of_month)}}},
+        {"$match": {"user_id": uid, "type": "expense", "date": {"$gte": to_dt(start_of_month), "$lt": to_dt(end_of_month)}}},
         {"$group": {"_id": None, "total": {"$sum": "$amount"}}},
     ]
     expense_result = await Transaction.get_pymongo_collection().aggregate(expense_pipeline).to_list(length=None)
     monthly_expenses = expense_result[0]["total"] if expense_result else 0
 
     income_pipeline = [
-        {"$match": {"type": "income", "date": {"$gte": to_dt(start_of_month), "$lt": to_dt(end_of_month)}}},
+        {"$match": {"user_id": uid, "type": "income", "date": {"$gte": to_dt(start_of_month), "$lt": to_dt(end_of_month)}}},
         {"$group": {"_id": None, "total": {"$sum": "$amount"}}},
     ]
     income_result = await Transaction.get_pymongo_collection().aggregate(income_pipeline).to_list(length=None)
     monthly_income = income_result[0]["total"] if income_result else 0
 
     # Fitness streak
-    all_workouts = await Workout.find_all().sort("-date").to_list()
+    all_workouts = await Workout.find(Workout.user_id == uid).sort("-date").to_list()
     streak = 0
     if all_workouts:
         workout_dates = sorted(set(w.date for w in all_workouts), reverse=True)
@@ -89,10 +95,11 @@ async def dashboard_summary():
 
 
 @router.get("/recent-activity", response_model=list[RecentActivity])
-async def recent_activity():
+async def recent_activity(current_user: User = Depends(get_current_user)):
+    uid = str(current_user.id)
     activities = []
 
-    transactions = await Transaction.find_all().sort("-date").limit(5).to_list()
+    transactions = await Transaction.find(Transaction.user_id == uid).sort("-date").limit(5).to_list()
     for t in transactions:
         prefix = "Earned" if t.type == "income" else "Spent"
         activities.append(
@@ -105,7 +112,7 @@ async def recent_activity():
             )
         )
 
-    workouts = await Workout.find_all().sort("-date").limit(5).to_list()
+    workouts = await Workout.find(Workout.user_id == uid).sort("-date").limit(5).to_list()
     for w in workouts:
         activities.append(
             RecentActivity(
@@ -121,7 +128,8 @@ async def recent_activity():
 
 
 @router.get("/spending-trend", response_model=list[SpendingTrendItem])
-async def spending_trend():
+async def spending_trend(current_user: User = Depends(get_current_user)):
+    uid = str(current_user.id)
     today = date.today()
     months = []
     for i in range(5, -1, -1):
@@ -141,7 +149,7 @@ async def spending_trend():
             end = datetime(y, m + 1, 1)
 
         pipeline = [
-            {"$match": {"type": "expense", "date": {"$gte": start, "$lt": end}}},
+            {"$match": {"user_id": uid, "type": "expense", "date": {"$gte": start, "$lt": end}}},
             {"$group": {"_id": None, "total": {"$sum": "$amount"}}},
         ]
         r = await Transaction.get_pymongo_collection().aggregate(pipeline).to_list(length=None)
@@ -153,8 +161,9 @@ async def spending_trend():
 
 
 @router.get("/debt-progress", response_model=list[DebtProgressItem])
-async def debt_progress():
-    debts = await DebtAccount.find(DebtAccount.is_active == True).to_list()
+async def debt_progress(current_user: User = Depends(get_current_user)):
+    uid = str(current_user.id)
+    debts = await DebtAccount.find(DebtAccount.user_id == uid, DebtAccount.is_active == True).to_list()
     return [
         DebtProgressItem(
             name=d.name,
@@ -170,8 +179,9 @@ async def debt_progress():
 
 
 @router.get("/investment-growth", response_model=list[InvestmentGrowthItem])
-async def investment_growth():
-    snapshots = await PortfolioSnapshot.find_all().sort("date").to_list()
+async def investment_growth(current_user: User = Depends(get_current_user)):
+    uid = str(current_user.id)
+    snapshots = await PortfolioSnapshot.find(PortfolioSnapshot.user_id == uid).sort("date").to_list()
     return [
         InvestmentGrowthItem(
             date=s.date,

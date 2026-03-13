@@ -377,3 +377,22 @@ export interface UserProfileUpdate {
   date_format?: string
   theme?: string
 }
+
+export interface TokenResponse {
+  access_token: string
+  token_type: string
+  user_id: string
+  name: string
+  email: string
+}
+
+export interface RegisterRequest {
+  name: string
+  email: string
+  password: string
+}
+
+export interface LoginRequest {
+  email: string
+  password: string
+}

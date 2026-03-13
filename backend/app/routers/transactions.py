@@ -1,8 +1,10 @@
-from fastapi import APIRouter, Query, HTTPException
+from fastapi import APIRouter, Query, HTTPException, Depends
 from typing import Optional
 from datetime import date, datetime
 from beanie import PydanticObjectId
 
+from app.auth import get_current_user
+from app.models.user import User
 from app.models.transaction import Transaction
 from app.schemas.transaction import (
     TransactionCreate,
@@ -38,8 +40,9 @@ async def list_transactions(
     end_date: Optional[date] = None,
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
+    current_user: User = Depends(get_current_user),
 ):
-    query = {}
+    query = {"user_id": str(current_user.id)}
     if type:
         query["type"] = type
     if category:
@@ -64,24 +67,24 @@ async def list_transactions(
 
 
 @router.get("/{id}", response_model=TransactionResponse)
-async def get_transaction(id: str):
+async def get_transaction(id: str, current_user: User = Depends(get_current_user)):
     t = await Transaction.get(PydanticObjectId(id))
-    if not t:
+    if not t or t.user_id != str(current_user.id):
         raise HTTPException(status_code=404, detail="Transaction not found")
     return to_response(t)
 
 
 @router.post("/", response_model=TransactionResponse, status_code=201)
-async def create_transaction(data: TransactionCreate):
-    t = Transaction(**data.model_dump())
+async def create_transaction(data: TransactionCreate, current_user: User = Depends(get_current_user)):
+    t = Transaction(user_id=str(current_user.id), **data.model_dump())
     await t.insert()
     return to_response(t)
 
 
 @router.put("/{id}", response_model=TransactionResponse)
-async def update_transaction(id: str, data: TransactionUpdate):
+async def update_transaction(id: str, data: TransactionUpdate, current_user: User = Depends(get_current_user)):
     t = await Transaction.get(PydanticObjectId(id))
-    if not t:
+    if not t or t.user_id != str(current_user.id):
         raise HTTPException(status_code=404, detail="Transaction not found")
     update_data = data.model_dump(exclude_unset=True)
     if update_data:
@@ -91,17 +94,18 @@ async def update_transaction(id: str, data: TransactionUpdate):
 
 
 @router.delete("/{id}", status_code=204)
-async def delete_transaction(id: str):
+async def delete_transaction(id: str, current_user: User = Depends(get_current_user)):
     t = await Transaction.get(PydanticObjectId(id))
-    if not t:
+    if not t or t.user_id != str(current_user.id):
         raise HTTPException(status_code=404, detail="Transaction not found")
     await t.delete()
 
 
 @router.get("/stats/monthly", response_model=list[MonthlySummary])
-async def monthly_stats(year: int = Query(...)):
+async def monthly_stats(year: int = Query(...), current_user: User = Depends(get_current_user)):
+    uid = str(current_user.id)
     pipeline = [
-        {"$match": {"date": {"$gte": datetime(year, 1, 1), "$lte": datetime(year, 12, 31)}}},
+        {"$match": {"user_id": uid, "date": {"$gte": datetime(year, 1, 1), "$lte": datetime(year, 12, 31)}}},
         {
             "$group": {
                 "_id": {"month": {"$month": "$date"}, "type": "$type"},
@@ -131,7 +135,12 @@ async def monthly_stats(year: int = Query(...)):
 
 
 @router.get("/stats/by-category", response_model=list[CategorySpending])
-async def spending_by_category(month: int = Query(..., ge=1, le=12), year: int = Query(...)):
+async def spending_by_category(
+    month: int = Query(..., ge=1, le=12),
+    year: int = Query(...),
+    current_user: User = Depends(get_current_user),
+):
+    uid = str(current_user.id)
     start = datetime(year, month, 1)
     if month == 12:
         end = datetime(year + 1, 1, 1)
@@ -139,7 +148,7 @@ async def spending_by_category(month: int = Query(..., ge=1, le=12), year: int =
         end = datetime(year, month + 1, 1)
 
     pipeline = [
-        {"$match": {"type": "expense", "date": {"$gte": start, "$lt": end}}},
+        {"$match": {"user_id": uid, "type": "expense", "date": {"$gte": start, "$lt": end}}},
         {"$group": {"_id": "$category", "total": {"$sum": "$amount"}}},
         {"$sort": {"total": -1}},
     ]

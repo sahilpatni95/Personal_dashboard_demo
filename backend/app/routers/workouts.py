@@ -1,8 +1,10 @@
-from fastapi import APIRouter, Query, HTTPException
+from fastapi import APIRouter, Query, HTTPException, Depends
 from typing import Optional
 from datetime import date, datetime, timedelta
 from beanie import PydanticObjectId
 
+from app.auth import get_current_user
+from app.models.user import User
 from app.models.workout import Workout
 from app.schemas.workout import (
     WorkoutCreate,
@@ -36,8 +38,10 @@ async def list_workouts(
     exercise_type: Optional[str] = None,
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
+    current_user: User = Depends(get_current_user),
 ):
-    query = {}
+    uid = str(current_user.id)
+    query = {"user_id": uid}
     if exercise_type:
         query["exercise_type"] = exercise_type
     if start_date or end_date:
@@ -60,8 +64,9 @@ async def list_workouts(
 
 
 @router.get("/streak", response_model=StreakResponse)
-async def get_streak():
-    all_workouts = await Workout.find_all().sort("-date").to_list()
+async def get_streak(current_user: User = Depends(get_current_user)):
+    uid = str(current_user.id)
+    all_workouts = await Workout.find(Workout.user_id == uid).sort("-date").to_list()
     if not all_workouts:
         return StreakResponse(current_streak=0, longest_streak=0)
 
@@ -107,13 +112,14 @@ async def get_streak():
 
 
 @router.get("/stats/weekly", response_model=dict)
-async def weekly_stats(ref_date: Optional[date] = None):
+async def weekly_stats(ref_date: Optional[date] = None, current_user: User = Depends(get_current_user)):
+    uid = str(current_user.id)
     d = ref_date or date.today()
     week_start = d - timedelta(days=d.weekday())
     week_end = week_start + timedelta(days=6)
 
     workouts = await Workout.find(
-        {"date": {"$gte": week_start, "$lte": week_end}}
+        {"user_id": uid, "date": {"$gte": week_start, "$lte": week_end}}
     ).to_list()
 
     by_type = {}
@@ -134,14 +140,19 @@ async def weekly_stats(ref_date: Optional[date] = None):
 
 
 @router.get("/stats/monthly", response_model=dict)
-async def monthly_stats(month: int = Query(..., ge=1, le=12), year: int = Query(...)):
+async def monthly_stats(
+    month: int = Query(..., ge=1, le=12),
+    year: int = Query(...),
+    current_user: User = Depends(get_current_user),
+):
+    uid = str(current_user.id)
     start = date(year, month, 1)
     if month == 12:
         end = date(year + 1, 1, 1)
     else:
         end = date(year, month + 1, 1)
 
-    workouts = await Workout.find({"date": {"$gte": start, "$lt": end}}).to_list()
+    workouts = await Workout.find({"user_id": uid, "date": {"$gte": start, "$lt": end}}).to_list()
 
     by_type = {}
     total_duration = 0
@@ -166,24 +177,24 @@ async def monthly_stats(month: int = Query(..., ge=1, le=12), year: int = Query(
 
 
 @router.get("/{id}", response_model=WorkoutResponse)
-async def get_workout(id: str):
+async def get_workout(id: str, current_user: User = Depends(get_current_user)):
     w = await Workout.get(PydanticObjectId(id))
-    if not w:
+    if not w or w.user_id != str(current_user.id):
         raise HTTPException(status_code=404, detail="Workout not found")
     return to_response(w)
 
 
 @router.post("/", response_model=WorkoutResponse, status_code=201)
-async def create_workout(data: WorkoutCreate):
-    w = Workout(**data.model_dump())
+async def create_workout(data: WorkoutCreate, current_user: User = Depends(get_current_user)):
+    w = Workout(user_id=str(current_user.id), **data.model_dump())
     await w.insert()
     return to_response(w)
 
 
 @router.put("/{id}", response_model=WorkoutResponse)
-async def update_workout(id: str, data: WorkoutUpdate):
+async def update_workout(id: str, data: WorkoutUpdate, current_user: User = Depends(get_current_user)):
     w = await Workout.get(PydanticObjectId(id))
-    if not w:
+    if not w or w.user_id != str(current_user.id):
         raise HTTPException(status_code=404, detail="Workout not found")
     update_data = data.model_dump(exclude_unset=True)
     if update_data:
@@ -193,8 +204,8 @@ async def update_workout(id: str, data: WorkoutUpdate):
 
 
 @router.delete("/{id}", status_code=204)
-async def delete_workout(id: str):
+async def delete_workout(id: str, current_user: User = Depends(get_current_user)):
     w = await Workout.get(PydanticObjectId(id))
-    if not w:
+    if not w or w.user_id != str(current_user.id):
         raise HTTPException(status_code=404, detail="Workout not found")
     await w.delete()

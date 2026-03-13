@@ -1,7 +1,9 @@
-from fastapi import APIRouter, Query, HTTPException
+from fastapi import APIRouter, Query, HTTPException, Depends
 from datetime import datetime
 from beanie import PydanticObjectId
 
+from app.auth import get_current_user
+from app.models.user import User
 from app.models.debt import DebtAccount, DebtPayment
 from app.schemas.debt import (
     DebtAccountCreate,
@@ -47,8 +49,9 @@ def payment_to_response(p: DebtPayment) -> DebtPaymentResponse:
 
 
 @router.get("/", response_model=list[DebtAccountResponse])
-async def list_debts(is_active: bool = None):
-    query = {}
+async def list_debts(is_active: bool = None, current_user: User = Depends(get_current_user)):
+    uid = str(current_user.id)
+    query = {"user_id": uid}
     if is_active is not None:
         query["is_active"] = is_active
     debts = await DebtAccount.find(query).sort("-created_at").to_list()
@@ -56,8 +59,9 @@ async def list_debts(is_active: bool = None):
 
 
 @router.get("/overview", response_model=DebtOverviewResponse)
-async def debt_overview():
-    debts = await DebtAccount.find(DebtAccount.is_active == True).to_list()
+async def debt_overview(current_user: User = Depends(get_current_user)):
+    uid = str(current_user.id)
+    debts = await DebtAccount.find(DebtAccount.user_id == uid, DebtAccount.is_active == True).to_list()
     total_debt = sum(d.current_balance for d in debts)
     total_min = sum(d.minimum_payment for d in debts)
     total_original = sum(d.original_amount for d in debts)
@@ -73,24 +77,24 @@ async def debt_overview():
 
 
 @router.get("/{id}", response_model=DebtAccountResponse)
-async def get_debt(id: str):
+async def get_debt(id: str, current_user: User = Depends(get_current_user)):
     d = await DebtAccount.get(PydanticObjectId(id))
-    if not d:
+    if not d or d.user_id != str(current_user.id):
         raise HTTPException(status_code=404, detail="Debt account not found")
     return account_to_response(d)
 
 
 @router.post("/", response_model=DebtAccountResponse, status_code=201)
-async def create_debt(data: DebtAccountCreate):
-    d = DebtAccount(**data.model_dump())
+async def create_debt(data: DebtAccountCreate, current_user: User = Depends(get_current_user)):
+    d = DebtAccount(user_id=str(current_user.id), **data.model_dump())
     await d.insert()
     return account_to_response(d)
 
 
 @router.put("/{id}", response_model=DebtAccountResponse)
-async def update_debt(id: str, data: DebtAccountUpdate):
+async def update_debt(id: str, data: DebtAccountUpdate, current_user: User = Depends(get_current_user)):
     d = await DebtAccount.get(PydanticObjectId(id))
-    if not d:
+    if not d or d.user_id != str(current_user.id):
         raise HTTPException(status_code=404, detail="Debt account not found")
     update_data = data.model_dump(exclude_unset=True)
     if update_data:
@@ -100,27 +104,30 @@ async def update_debt(id: str, data: DebtAccountUpdate):
 
 
 @router.delete("/{id}", status_code=204)
-async def delete_debt(id: str):
+async def delete_debt(id: str, current_user: User = Depends(get_current_user)):
     d = await DebtAccount.get(PydanticObjectId(id))
-    if not d:
+    if not d or d.user_id != str(current_user.id):
         raise HTTPException(status_code=404, detail="Debt account not found")
     await d.delete()
     await DebtPayment.find(DebtPayment.debt_account_id == id).delete()
 
 
 @router.get("/{id}/payments", response_model=list[DebtPaymentResponse])
-async def list_payments(id: str):
+async def list_payments(id: str, current_user: User = Depends(get_current_user)):
+    d = await DebtAccount.get(PydanticObjectId(id))
+    if not d or d.user_id != str(current_user.id):
+        raise HTTPException(status_code=404, detail="Debt account not found")
     payments = await DebtPayment.find(DebtPayment.debt_account_id == id).sort("-date").to_list()
     return [payment_to_response(p) for p in payments]
 
 
 @router.post("/{id}/payments", response_model=DebtPaymentResponse, status_code=201)
-async def create_payment(id: str, data: DebtPaymentCreate):
+async def create_payment(id: str, data: DebtPaymentCreate, current_user: User = Depends(get_current_user)):
     d = await DebtAccount.get(PydanticObjectId(id))
-    if not d:
+    if not d or d.user_id != str(current_user.id):
         raise HTTPException(status_code=404, detail="Debt account not found")
 
-    p = DebtPayment(debt_account_id=id, **data.model_dump())
+    p = DebtPayment(user_id=str(current_user.id), debt_account_id=id, **data.model_dump())
     await p.insert()
 
     new_balance = max(0, d.current_balance - data.amount)
@@ -130,8 +137,8 @@ async def create_payment(id: str, data: DebtPaymentCreate):
 
 
 @router.delete("/{id}/payments/{payment_id}", status_code=204)
-async def delete_payment(id: str, payment_id: str):
+async def delete_payment(id: str, payment_id: str, current_user: User = Depends(get_current_user)):
     p = await DebtPayment.get(PydanticObjectId(payment_id))
-    if not p:
+    if not p or p.user_id != str(current_user.id):
         raise HTTPException(status_code=404, detail="Payment not found")
     await p.delete()

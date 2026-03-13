@@ -16,6 +16,7 @@ class DebtType(str, Enum):
 
 
 class DebtAccount(Document):
+    user_id: Indexed(str)
     name: str = Field(max_length=100)
     type: DebtType
     original_amount: float = Field(gt=0)
@@ -34,6 +35,7 @@ class DebtAccount(Document):
 
 
 class DebtPayment(Document):
+    user_id: Indexed(str)
     debt_account_id: Indexed(str)
     amount: float = Field(gt=0)
     date: Indexed(date)

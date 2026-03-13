@@ -11,6 +11,7 @@ class HabitFrequency(str, Enum):
 
 
 class Habit(Document):
+    user_id: Indexed(str)
     name: str = Field(max_length=100)
     category: str
     frequency: HabitFrequency = HabitFrequency.DAILY
@@ -25,6 +26,7 @@ class Habit(Document):
 
 
 class HabitLog(Document):
+    user_id: Indexed(str)
     habit_id: Indexed(str)
     date: Indexed(date)
     completed: bool = True

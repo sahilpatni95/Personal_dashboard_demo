@@ -2,6 +2,7 @@ from beanie import init_beanie
 from motor.motor_asyncio import AsyncIOMotorClient
 
 from app.config import settings
+from app.models.user import User
 from app.models.transaction import Transaction
 from app.models.budget import Budget
 from app.models.debt import DebtAccount, DebtPayment
@@ -18,6 +19,7 @@ async def init_db():
     await init_beanie(
         database=client[settings.DATABASE_NAME],
         document_models=[
+            User,
             Transaction,
             Budget,
             DebtAccount,

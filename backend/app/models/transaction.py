@@ -32,6 +32,7 @@ class IncomeCategory(str, Enum):
 
 
 class Transaction(Document):
+    user_id: Indexed(str)
     type: TransactionType
     category: str
     amount: float = Field(gt=0)

@@ -1,9 +1,10 @@
-import { LayoutDashboard, Wallet, CreditCard, DollarSign, TrendingUp, Dumbbell, Target, Settings } from 'lucide-react'
-import { useLocation, Link } from 'react-router-dom'
+import { LayoutDashboard, Wallet, CreditCard, DollarSign, TrendingUp, Dumbbell, Target, Settings, LogOut } from 'lucide-react'
+import { useLocation, Link, useNavigate } from 'react-router-dom'
 import {
   Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent,
-  SidebarMenu, SidebarMenuItem, SidebarMenuButton, SidebarHeader,
+  SidebarMenu, SidebarMenuItem, SidebarMenuButton, SidebarHeader, SidebarFooter,
 } from '@/components/ui/sidebar'
+import { useAuthStore } from '@/stores/authStore'
 
 const navItems = [
   { title: 'Dashboard', icon: LayoutDashboard, path: '/' },
@@ -18,6 +19,14 @@ const navItems = [
 
 export function AppSidebar() {
   const location = useLocation()
+  const navigate = useNavigate()
+  const clearAuth = useAuthStore((s) => s.clearAuth)
+
+  function handleLogout() {
+    clearAuth()
+    navigate('/login')
+  }
+
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader className="p-4 border-b border-sidebar-border">
@@ -46,6 +55,16 @@ export function AppSidebar() {
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
+      <SidebarFooter className="p-2 border-t border-sidebar-border">
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton onClick={handleLogout}>
+              <LogOut className="h-4 w-4" />
+              <span>Sign Out</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarFooter>
     </Sidebar>
   )
 }

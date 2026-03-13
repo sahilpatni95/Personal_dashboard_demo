@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Plus, CreditCard, IndianRupee, Percent, Calendar, Trash2 } from 'lucide-react'
+import { Plus, CreditCard, IndianRupee, Percent, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -17,7 +17,7 @@ import { DEBT_TYPES, CATEGORY_LABELS } from '@/lib/constants'
 import type { DebtAccountCreate, DebtPaymentCreate } from '@/types'
 
 export function DebtPage() {
-  const { data: overview, isLoading } = useDebtOverview()
+  const { data: overview } = useDebtOverview()
   const createDebt = useCreateDebt()
   const createPayment = useCreatePayment()
   const deleteDebt = useDeleteDebt()

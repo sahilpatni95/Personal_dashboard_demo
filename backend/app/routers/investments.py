@@ -1,7 +1,9 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
 from datetime import datetime, date
 from beanie import PydanticObjectId
 
+from app.auth import get_current_user
+from app.models.user import User
 from app.models.investment import Holding, PortfolioSnapshot
 from app.schemas.investment import (
     HoldingCreate,
@@ -40,30 +42,31 @@ def holding_to_response(h: Holding) -> HoldingResponse:
 
 
 @router.get("/holdings", response_model=list[HoldingResponse])
-async def list_holdings():
-    holdings = await Holding.find_all().sort("-created_at").to_list()
+async def list_holdings(current_user: User = Depends(get_current_user)):
+    uid = str(current_user.id)
+    holdings = await Holding.find(Holding.user_id == uid).sort("-created_at").to_list()
     return [holding_to_response(h) for h in holdings]
 
 
 @router.get("/holdings/{id}", response_model=HoldingResponse)
-async def get_holding(id: str):
+async def get_holding(id: str, current_user: User = Depends(get_current_user)):
     h = await Holding.get(PydanticObjectId(id))
-    if not h:
+    if not h or h.user_id != str(current_user.id):
         raise HTTPException(status_code=404, detail="Holding not found")
     return holding_to_response(h)
 
 
 @router.post("/holdings", response_model=HoldingResponse, status_code=201)
-async def create_holding(data: HoldingCreate):
-    h = Holding(**data.model_dump())
+async def create_holding(data: HoldingCreate, current_user: User = Depends(get_current_user)):
+    h = Holding(user_id=str(current_user.id), **data.model_dump())
     await h.insert()
     return holding_to_response(h)
 
 
 @router.put("/holdings/{id}", response_model=HoldingResponse)
-async def update_holding(id: str, data: HoldingUpdate):
+async def update_holding(id: str, data: HoldingUpdate, current_user: User = Depends(get_current_user)):
     h = await Holding.get(PydanticObjectId(id))
-    if not h:
+    if not h or h.user_id != str(current_user.id):
         raise HTTPException(status_code=404, detail="Holding not found")
     update_data = data.model_dump(exclude_unset=True)
     if update_data:
@@ -73,16 +76,17 @@ async def update_holding(id: str, data: HoldingUpdate):
 
 
 @router.delete("/holdings/{id}", status_code=204)
-async def delete_holding(id: str):
+async def delete_holding(id: str, current_user: User = Depends(get_current_user)):
     h = await Holding.get(PydanticObjectId(id))
-    if not h:
+    if not h or h.user_id != str(current_user.id):
         raise HTTPException(status_code=404, detail="Holding not found")
     await h.delete()
 
 
 @router.get("/portfolio/summary", response_model=PortfolioSummaryResponse)
-async def portfolio_summary():
-    holdings = await Holding.find_all().to_list()
+async def portfolio_summary(current_user: User = Depends(get_current_user)):
+    uid = str(current_user.id)
+    holdings = await Holding.find(Holding.user_id == uid).to_list()
     total_invested = sum(h.quantity * h.buy_price for h in holdings)
     total_value = sum(h.quantity * h.current_price for h in holdings)
     gain_loss = total_value - total_invested
@@ -98,8 +102,9 @@ async def portfolio_summary():
 
 
 @router.get("/portfolio/allocation", response_model=list[AllocationItem])
-async def portfolio_allocation():
-    holdings = await Holding.find_all().to_list()
+async def portfolio_allocation(current_user: User = Depends(get_current_user)):
+    uid = str(current_user.id)
+    holdings = await Holding.find(Holding.user_id == uid).to_list()
     by_type = {}
     total_value = 0
     for h in holdings:
@@ -122,8 +127,9 @@ async def portfolio_allocation():
 
 
 @router.get("/portfolio/performance", response_model=list[PortfolioSnapshotResponse])
-async def portfolio_performance():
-    snapshots = await PortfolioSnapshot.find_all().sort("date").to_list()
+async def portfolio_performance(current_user: User = Depends(get_current_user)):
+    uid = str(current_user.id)
+    snapshots = await PortfolioSnapshot.find(PortfolioSnapshot.user_id == uid).sort("date").to_list()
     return [
         PortfolioSnapshotResponse(
             id=str(s.id),
@@ -138,12 +144,14 @@ async def portfolio_performance():
 
 
 @router.post("/portfolio/snapshot", response_model=PortfolioSnapshotResponse, status_code=201)
-async def create_snapshot():
-    holdings = await Holding.find_all().to_list()
+async def create_snapshot(current_user: User = Depends(get_current_user)):
+    uid = str(current_user.id)
+    holdings = await Holding.find(Holding.user_id == uid).to_list()
     total_value = sum(h.quantity * h.current_price for h in holdings)
     total_cost = sum(h.quantity * h.buy_price for h in holdings)
 
     s = PortfolioSnapshot(
+        user_id=uid,
         date=date.today(),
         total_value=round(total_value, 2),
         total_cost_basis=round(total_cost, 2),

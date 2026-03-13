@@ -5,3 +5,5 @@ beanie>=1.27.0
 pydantic>=2.10.0
 pydantic-settings>=2.6.0
 python-dateutil>=2.9.0
+python-jose[cryptography]>=3.3.0
+passlib[bcrypt]>=1.7.4

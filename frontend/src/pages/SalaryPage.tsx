@@ -22,7 +22,7 @@ const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep
 export function SalaryPage() {
   const [year, setYear] = useState(now.getFullYear())
   const [dialogOpen, setDialogOpen] = useState(false)
-  const { data: salaries, isLoading } = useSalaries(year)
+  const { data: salaries } = useSalaries(year)
   const { data: annualSummary } = useAnnualSummary(year)
   const createSalary = useCreateSalary()
   const deleteSalary = useDeleteSalary()

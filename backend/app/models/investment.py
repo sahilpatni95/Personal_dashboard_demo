@@ -18,6 +18,7 @@ class InvestmentType(str, Enum):
 
 
 class Holding(Document):
+    user_id: Indexed(str)
     name: str = Field(max_length=100)
     ticker: Optional[str] = Field(None, max_length=20)
     type: InvestmentType
@@ -34,6 +35,7 @@ class Holding(Document):
 
 
 class PortfolioSnapshot(Document):
+    user_id: Indexed(str)
     date: Indexed(date)
     total_value: float = Field(ge=0)
     total_cost_basis: float = Field(ge=0)

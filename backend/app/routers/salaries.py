@@ -1,7 +1,9 @@
-from fastapi import APIRouter, Query, HTTPException
+from fastapi import APIRouter, Query, HTTPException, Depends
 from datetime import datetime
 from beanie import PydanticObjectId
 
+from app.auth import get_current_user
+from app.models.user import User
 from app.models.salary import SalaryRecord
 from app.schemas.salary import (
     SalaryRecordCreate,
@@ -39,8 +41,9 @@ def to_response(s: SalaryRecord) -> SalaryRecordResponse:
 
 
 @router.get("/", response_model=list[SalaryRecordResponse])
-async def list_salaries(year: int = Query(None)):
-    query = {}
+async def list_salaries(year: int = Query(None), current_user: User = Depends(get_current_user)):
+    uid = str(current_user.id)
+    query = {"user_id": uid}
     if year:
         query["year"] = year
     records = await SalaryRecord.find(query).sort([("year", -1), ("month", -1)]).to_list()
@@ -48,8 +51,9 @@ async def list_salaries(year: int = Query(None)):
 
 
 @router.get("/annual-summary", response_model=AnnualSummaryResponse)
-async def annual_summary(year: int = Query(...)):
-    records = await SalaryRecord.find(SalaryRecord.year == year).to_list()
+async def annual_summary(year: int = Query(...), current_user: User = Depends(get_current_user)):
+    uid = str(current_user.id)
+    records = await SalaryRecord.find(SalaryRecord.user_id == uid, SalaryRecord.year == year).to_list()
     if not records:
         return AnnualSummaryResponse(
             year=year, total_gross=0, total_net=0, total_deductions=0,
@@ -74,15 +78,19 @@ async def annual_summary(year: int = Query(...)):
 
 
 @router.get("/year-over-year", response_model=list[AnnualSummaryResponse])
-async def year_over_year():
+async def year_over_year(current_user: User = Depends(get_current_user)):
+    uid = str(current_user.id)
     pipeline = [
+        {"$match": {"user_id": uid}},
         {"$group": {"_id": "$year"}},
         {"$sort": {"_id": -1}},
     ]
     years_result = await SalaryRecord.get_pymongo_collection().aggregate(pipeline).to_list(length=None)
     summaries = []
     for yr in years_result:
-        records = await SalaryRecord.find(SalaryRecord.year == yr["_id"]).to_list()
+        records = await SalaryRecord.find(
+            SalaryRecord.user_id == uid, SalaryRecord.year == yr["_id"]
+        ).to_list()
         total_gross = sum(r.gross_amount for r in records)
         total_net = sum(r.net_amount for r in records)
         total_bonuses = sum(r.gross_amount for r in records if r.is_bonus)
@@ -103,24 +111,24 @@ async def year_over_year():
 
 
 @router.get("/{id}", response_model=SalaryRecordResponse)
-async def get_salary(id: str):
+async def get_salary(id: str, current_user: User = Depends(get_current_user)):
     s = await SalaryRecord.get(PydanticObjectId(id))
-    if not s:
+    if not s or s.user_id != str(current_user.id):
         raise HTTPException(status_code=404, detail="Salary record not found")
     return to_response(s)
 
 
 @router.post("/", response_model=SalaryRecordResponse, status_code=201)
-async def create_salary(data: SalaryRecordCreate):
-    s = SalaryRecord(**data.model_dump())
+async def create_salary(data: SalaryRecordCreate, current_user: User = Depends(get_current_user)):
+    s = SalaryRecord(user_id=str(current_user.id), **data.model_dump())
     await s.insert()
     return to_response(s)
 
 
 @router.put("/{id}", response_model=SalaryRecordResponse)
-async def update_salary(id: str, data: SalaryRecordUpdate):
+async def update_salary(id: str, data: SalaryRecordUpdate, current_user: User = Depends(get_current_user)):
     s = await SalaryRecord.get(PydanticObjectId(id))
-    if not s:
+    if not s or s.user_id != str(current_user.id):
         raise HTTPException(status_code=404, detail="Salary record not found")
     update_data = data.model_dump(exclude_unset=True)
     if update_data:
@@ -130,8 +138,8 @@ async def update_salary(id: str, data: SalaryRecordUpdate):
 
 
 @router.delete("/{id}", status_code=204)
-async def delete_salary(id: str):
+async def delete_salary(id: str, current_user: User = Depends(get_current_user)):
     s = await SalaryRecord.get(PydanticObjectId(id))
-    if not s:
+    if not s or s.user_id != str(current_user.id):
         raise HTTPException(status_code=404, detail="Salary record not found")
     await s.delete()

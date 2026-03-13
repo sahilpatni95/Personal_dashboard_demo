@@ -7,6 +7,8 @@ from motor.motor_asyncio import AsyncIOMotorClient
 from beanie import init_beanie
 
 from app.config import settings
+from app.auth import hash_password
+from app.models.user import User
 from app.models.transaction import Transaction, TransactionType, ExpenseCategory, IncomeCategory
 from app.models.budget import Budget
 from app.models.debt import DebtAccount, DebtPayment, DebtType
@@ -28,10 +30,20 @@ async def seed():
     await init_beanie(
         database=db,
         document_models=[
-            Transaction, Budget, DebtAccount, DebtPayment, SalaryRecord,
+            User, Transaction, Budget, DebtAccount, DebtPayment, SalaryRecord,
             Holding, PortfolioSnapshot, Workout, Goal, Habit, HabitLog,
         ],
     )
+
+    # --- DEMO USER ---
+    demo_user = User(
+        email="demo@lifetracker.com",
+        hashed_password=hash_password("demo123"),
+        name="Demo User",
+    )
+    await demo_user.insert()
+    uid = str(demo_user.id)
+    print(f"Created demo user: demo@lifetracker.com / demo123 (id={uid})")
 
     today = date.today()
 
@@ -63,6 +75,7 @@ async def seed():
 
         # Monthly salary income (matching salary tracker net ₹88,500)
         transactions.append(Transaction(
+            user_id=uid,
             type=TransactionType.INCOME, category="salary",
             amount=88500.00, description="Monthly salary credit",
             date=date(y, m, 1), created_at=datetime(y, m, 1),
@@ -72,6 +85,7 @@ async def seed():
         # Occasional freelance
         if random() > 0.5:
             transactions.append(Transaction(
+                user_id=uid,
                 type=TransactionType.INCOME, category="freelance",
                 amount=round(uniform(5000, 25000), 2),
                 description="Freelance project payment",
@@ -81,6 +95,7 @@ async def seed():
 
         # Rent (fixed)
         transactions.append(Transaction(
+            user_id=uid,
             type=TransactionType.EXPENSE, category="rent",
             amount=20000.00, description="Monthly rent",
             date=date(y, m, 1), created_at=datetime(y, m, 1),
@@ -96,6 +111,7 @@ async def seed():
                 low, high = expense_ranges[cat]
                 day = min(randint(1, 28), 28)
                 transactions.append(Transaction(
+                    user_id=uid,
                     type=TransactionType.EXPENSE, category=cat,
                     amount=round(uniform(low, high), 2),
                     description=choice(descs),
@@ -113,7 +129,7 @@ async def seed():
         "education": 2000, "personal": 2000,
     }
     budgets = [
-        Budget(category=cat, month=today.month, year=today.year, limit_amount=amt)
+        Budget(user_id=uid, category=cat, month=today.month, year=today.year, limit_amount=amt)
         for cat, amt in budget_limits.items()
     ]
     await Budget.insert_many(budgets)
@@ -129,6 +145,7 @@ async def seed():
     debt_accounts = []
     for d in debt_data:
         acct = DebtAccount(
+            user_id=uid,
             name=d["name"], type=d["type"], original_amount=d["original"],
             current_balance=d["current"], interest_rate=d["rate"],
             minimum_payment=d["min_pay"], due_date=d["due"],
@@ -145,6 +162,7 @@ async def seed():
                 pm += 12
                 py -= 1
             payment = DebtPayment(
+                user_id=uid,
                 debt_account_id=str(acct.id),
                 amount=d["min_pay"] + round(uniform(0, 5000), 2),
                 date=date(py, pm, d["due"]),
@@ -172,6 +190,7 @@ async def seed():
         net = round(gross - pf - prof_tax - tds - other, 2)
 
         salary_records.append(SalaryRecord(
+            user_id=uid,
             month=m, year=y, gross_amount=gross,
             basic_salary=basic, hra=hra_amt,
             special_allowance=special, pf_employee=pf,
@@ -181,6 +200,7 @@ async def seed():
 
     # Add a bonus (Diwali / performance bonus)
     salary_records.append(SalaryRecord(
+        user_id=uid,
         month=11, year=today.year - 1, gross_amount=50000,
         basic_salary=50000, hra=0, special_allowance=0,
         pf_employee=0, professional_tax=0, tds=15000,
@@ -206,6 +226,7 @@ async def seed():
     holdings = []
     for h in holdings_data:
         holding = Holding(
+            user_id=uid,
             name=h["name"], ticker=h["ticker"], type=h["type"],
             quantity=h["qty"], buy_price=h["buy"], current_price=h["current"],
             buy_date=today - timedelta(days=randint(90, 730)),
@@ -226,6 +247,7 @@ async def seed():
         growth = uniform(0.97, 1.05)
         base_value = round(base_value * growth, 2)
         snapshots.append(PortfolioSnapshot(
+            user_id=uid,
             date=date(y, m, 1),
             total_value=base_value,
             total_cost_basis=base_cost,
@@ -246,6 +268,7 @@ async def seed():
         if random() > 0.35:
             ex_type = choice(list(workout_names.keys()))
             workouts.append(Workout(
+                user_id=uid,
                 date=d,
                 exercise_type=ex_type,
                 name=choice(workout_names[ex_type]),
@@ -266,6 +289,7 @@ async def seed():
     ]
     for g in goals_data:
         goal = Goal(
+            user_id=uid,
             title=g["title"], category=g["cat"],
             target_value=g["target"], current_value=g["current"],
             unit=g["unit"], status=g["status"],
@@ -286,6 +310,7 @@ async def seed():
     ]
     for hd in habits_data:
         habit = Habit(
+            user_id=uid,
             name=hd["name"], category=hd["cat"],
             frequency=hd.get("freq", "daily"),
             target_per_period=hd.get("target", 1),
@@ -296,7 +321,7 @@ async def seed():
         for days_ago in range(30):
             d = today - timedelta(days=days_ago)
             if random() > 0.2:
-                log = HabitLog(habit_id=str(habit.id), date=d, completed=True)
+                log = HabitLog(user_id=uid, habit_id=str(habit.id), date=d, completed=True)
                 await log.insert()
 
     print(f"Inserted {len(habits_data)} habits with logs")

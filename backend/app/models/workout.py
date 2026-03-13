@@ -14,6 +14,7 @@ class ExerciseType(str, Enum):
 
 
 class Workout(Document):
+    user_id: Indexed(str)
     date: Indexed(date)
     exercise_type: ExerciseType
     name: str = Field(max_length=100)

@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.database import init_db
 from app.routers import (
+    auth,
     dashboard,
     transactions,
     budgets,
@@ -44,6 +45,7 @@ app.include_router(workouts.router, prefix="/api/v1/workouts", tags=["Workouts"]
 app.include_router(goals.router, prefix="/api/v1/goals", tags=["Goals"])
 app.include_router(habits.router, prefix="/api/v1/habits", tags=["Habits"])
 app.include_router(user_profile.router, prefix="/api/v1/profile", tags=["Profile"])
+app.include_router(auth.router, prefix="/api/v1/auth", tags=["Auth"])
 
 
 @app.get("/health")
